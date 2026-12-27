@@ -406,21 +406,11 @@ def build_top_cradle_lid(out_path):
     # Taglia qualsiasi residuo sotto Z=0 così la base e' perfettamente piana sul piatto!
     part = part ^ box_bounds(-120.0, 75.0, -40.0, 40.0, 0.0, 70.0)
 
-    # 6. Scavo foro coclea LISCIO passante (Ø16.9 mm, R=8.45 mm -> 0.7 mm di gioco/lato su coclea Ø15.5 mm!)
+    # 6. Scavo foro coclea LISCIO 100% TONDO passante (Ø16.9 mm, R=8.45 mm -> 0.7 mm di gioco/lato su coclea Ø15.5 mm!)
     #    Aperto in punta a dx=-112 così la coclea entra comodamente senza ostacoli!
     R_bore = 8.45
     bore_cyl = m3d.Manifold.cylinder(116.0, R_bore, R_bore, quality=64).rotate([0.0, -90.0, 0.0]).translate([2.0, 0.0, 0.0])
-    # Tetto a goccia liscio 45° nella parte alta del foro (zero cedimento in stampa orizzontale)
-    tear_r = R_bore * np.sqrt(2.0)
-    tear_prism = (
-        m3d.Manifold.cylinder(116.0, tear_r, tear_r, quality=4)
-        .rotate([0.0, 0.0, 45.0])
-        .rotate([0.0, -90.0, 0.0])
-        .translate([2.0, 0.0, 0.0])
-    )
-    tear_top = tear_prism ^ box_bounds(-114.0, 2.0, -R_bore, R_bore, 0.0, tear_r + 1.0)
-    bore = to_world(bore_cyl + tear_top)
-    part -= bore
+    part -= to_world(bore_cyl)
 
     # 7. Sede centraggio NEMA 17 (Ø22.6 mm, profonda 2.5 mm sul lato +X della flangia)
     pilot = m3d.Manifold.cylinder(4.0, 11.3, 11.3, quality=64).rotate([0.0, -90.0, 0.0]).translate([1.5, 0.0, 0.0])
