@@ -22,6 +22,18 @@ Pezzi generati (tutti 0% supporti su Bambu Lab P1P):
 import os
 import struct
 import numpy as np
+import manifold3d as m3d
+
+
+def manifold_to_tris(m):
+    mesh = m.to_mesh()
+    verts = np.asarray(mesh.vert_properties, dtype=np.float64)[:, :3]
+    tri_idx = np.asarray(mesh.tri_verts, dtype=np.int64)
+    return verts[tri_idx]
+
+
+def box_bounds(x0, x1, y0, y1, z0, z1):
+    return m3d.Manifold.cube([x1 - x0, y1 - y0, z1 - z0]).translate([x0, y0, z0])
 
 
 def verify_and_write_stl(path, tris):
@@ -303,148 +315,131 @@ def build_hopper_lid(out_path):
 
 def build_console_box_12864(out_path):
     """
-    05_console_box_12864.stl — Scatola snella + 2 staffe con asole M3 per 12864 (ZERO supporti!):
+    05_console_box_12864.stl — Scatola liscia (manifold3d, ZERO gradini, ZERO supporti!):
     - Vano posteriore compatto (124 x 80 x 60 mm, interno 117.2 x 73.2 x 57.0 mm) per Mega + RAMPS 1.4.
-    - Frontale snello senza plastica inutile: SOLO 2 staffe laterali inclinate a 38° (larghe 11 mm)
-      con asole passanti M3 agli angoli per avvitare saldamente il display 12864 (93 x 87 mm) con 4 viti M3!
-      Tutto il centro tra le due staffe e' aperto: spazio totale per EXP1/EXP2, buzzer e slot SD!
+    - 2 staffe laterali lisce inclinate a 38° con asole passanti M3 per il display 12864 (93 x 87 mm).
     """
-    y_front = np.linspace(-74.0, -14.0, 61)
-    z_front = np.linspace(0.0, 60.0, 61)
+    # 1. Scatola posteriore allargata +20 mm (144 x 80 x 60 mm, interno 137.2 x 73.2 mm) + labbro superiore
+    outer = box_bounds(-72.0, 72.0, -14.0, 66.0, 0.0, 63.5)
+    cavity = box_bounds(-68.6, 68.6, -10.6, 62.6, 3.0, 65.0)
+    rim_cut = box_bounds(-70.3, 70.3, -12.3, 64.3, 60.0, 65.0)
+    box = outer - cavity - rim_cut
 
-    vents_x = []
-    for vx in (-42.0, -28.0, -14.0, 0.0):
-        vents_x.extend([vx - 1.8, vx + 1.8])
+    # Passacavo posteriore U-slot + feritoie ventilazione + finestra EXP1/EXP2
+    box -= box_bounds(26.0, 52.0, 61.0, 68.0, 12.0, 65.0)
+    for vx in (-50.0, -36.0, -22.0, -8.0, 6.0):
+        box -= box_bounds(vx - 1.8, vx + 1.8, 61.0, 68.0, 12.0, 52.0)
+    box -= box_bounds(-36.0, 36.0, -16.0, -9.0, 6.0, 52.0)
 
-    xs = unique_sorted(
-        [-62.0, -60.3, -58.6, -50.0, -45.5, -41.5, -39.0, 20.0, 39.0, 41.5, 45.5, 50.0, 58.6, 60.3, 62.0] + vents_x
-    )
-    ys = unique_sorted([-74.0, -68.0, -56.0, -32.0, -20.0, -14.0, -12.3, -10.6, 62.6, 64.3, 66.0] + list(y_front))
-    zs = unique_sorted([0.0, 3.0, 6.0, 12.0, 52.0, 60.0, 63.5] + list(z_front))
+    # 2. Due staffe laterali triangolari lisce a 38° (|X| in [39.0, 50.0], Y in [-74.0, -14.0])
+    # Profilo 2D nel piano (Y, Z): triangolo aperto/leggero con base 5.5 mm e trave inclinata 7.5 mm
+    # z_slope(Y) = 0.78 * Y + 64.0 -> Y=-74: Z=6.28; Y=-14: Z=53.08
+    for sx in (-1.0, 1.0):
+        x0, x1 = (39.0, 50.0) if sx > 0 else (-50.0, -39.0)
+        # Base orizzontale appoggiata a terra
+        base = box_bounds(x0, x1, -74.0, -14.0, 0.0, 5.5)
+        # Trave inclinata liscia (ruotata di 38° attorno a X)
+        beam = m3d.Manifold.cube([x1 - x0, 77.0, 7.5]).translate([x0, -76.0, -7.5])
+        # Ruota intorno a (0, -74, 6.28)
+        beam = (
+            m3d.Manifold.cube([x1 - x0, 77.5, 7.5])
+            .translate([x0, 0.0, -7.5])
+            .rotate([38.0, 0.0, 0.0])
+            .translate([0.0, -74.0, 6.28])
+        )
+        # Taglia la trave esattamente dentro Y in [-74, -14] e Z >= 0
+        clip = box_bounds(x0 - 1.0, x1 + 1.0, -74.0, -14.0, 0.0, 60.0)
+        bracket = (base + beam) ^ clip
+        # Asole passanti verticali M3 (|X| in [41.5, 45.5])
+        ax0, ax1 = (41.5, 45.5) if sx > 0 else (-45.5, -41.5)
+        bracket -= box_bounds(ax0, ax1, -68.0, -56.0, -1.0, 65.0)
+        bracket -= box_bounds(ax0, ax1, -32.0, -20.0, -1.0, 65.0)
+        box += bracket
 
-    cx = 0.5 * (xs[:-1] + xs[1:])
-    cy = 0.5 * (ys[:-1] + ys[1:])
-    cz = 0.5 * (zs[:-1] + zs[1:])
-    X, Y, Z = np.meshgrid(cx, cy, cz, indexing="ij")
-
-    solid = np.zeros_like(X, dtype=bool)
-
-    # 1. Scatola posteriore per Arduino Mega + RAMPS 1.4 (X: -62..+62, Y: -14..+66, Z: 0..60)
-    solid |= (Y >= -14.0) & (Y <= 66.0) & (Z <= 60.0)
-    solid &= ~((np.abs(X) <= 58.6) & (Y >= -10.6) & (Y <= 62.6) & (Z >= 3.0))
-
-    # Labbro perimetrale superiore per coperchio 06_top_cradle_lid
-    rim = (Z >= 60.0) & (Z <= 63.5) & (Y >= -14.0) & (Y <= 66.0)
-    rim &= ~((np.abs(X) <= 60.3) & (Y >= -12.3) & (Y <= 64.3))
-    solid |= rim
-
-    # Passacavo posteriore U-slot + feritoie ventilazione
-    solid &= ~((X >= 20.0) & (X <= 42.0) & (Y >= 62.6) & (Z >= 12.0))
-    for vx in (-42.0, -28.0, -14.0, 0.0):
-        solid &= ~((np.abs(X - vx) <= 1.8) & (Y >= 62.6) & (Z >= 12.0) & (Z <= 52.0))
-
-    # 2. Due sole staffe laterali snelle a 38° per fissare la PCB 12864 con 4 viti M3 (|X| in [39.0, 50.0])
-    #    Nessun fondo/plastica piena in mezzo: spazio aperto completo dietro al display!
-    in_staffe_y = (Y >= -74.0) & (Y <= -14.0)
-    in_staffe_x = (np.abs(X) >= 39.0) & (np.abs(X) <= 50.0)
-    z_slope = 0.78 * Y + 64.0  # a Y=-74 -> Z=6.3 mm; a Y=-14 -> Z=53.1 mm
-    # Profilo triangolare leggero (poggia a terra Z=0..6 dietro/sotto, sale inclinato a 38° con spessore ~6 mm)
-    solid |= in_staffe_y & in_staffe_x & (Z <= z_slope) & ((Z >= (z_slope - 7.5)) | (Z <= 5.5))
-
-    # 4 asole passanti verticali per viti M3 (|X| in [41.5, 45.5]):
-    # - 2 basse (Y in [-68, -56])
-    # - 2 alte  (Y in [-32, -20])
-    asola_x = (np.abs(X) >= 41.5) & (np.abs(X) <= 45.5)
-    solid &= ~(asola_x & (Y >= -68.0) & (Y <= -56.0))
-    solid &= ~(asola_x & (Y >= -32.0) & (Y <= -20.0))
-
-    # Finestra passacavi EXP1/EXP2 nella parete frontale del vano RAMPS (|X| <= 36, Z in [6, 52])
-    solid &= ~((Y >= -14.5) & (Y <= -10.0) & (np.abs(X) <= 36.0) & (Z >= 6.0) & (Z <= 52.0))
-
-    tris = grid_to_triangles(xs, ys, zs, solid)
-    verify_and_write_stl(out_path, tris)
+    verify_and_write_stl(out_path, manifold_to_tris(box))
 
 
 def build_top_cradle_lid(out_path):
     """
-    06_top_cradle_lid.stl — PEZZO UNICO (02 + 06 fusi insieme: Coperchio + Flangia NEMA 17 + Canna Coclea):
-    - Piastra coperchio piana (119.8 x 75.8 x 3.4 mm) che chiude il vano RAMPS 1.4 e blocca il display 12864.
+    06_top_cradle_lid.stl — PEZZO UNICO LISCIO (02 + 06 fusi con manifold3d, ZERO gradini voxel!):
+    - Piastra coperchio piana (119.8 x 75.8 x 3.4 mm) che chiude il vano RAMPS 1.4.
     - Sede bassa pulita per NEMA 17 a destra (X = +4 .. +48), imbullonato con 4 viti M3 alla flangia integrata.
-    - Canna coclea integrata e fusa sul coperchio (asse inclinato +4° verso -X, foro a goccia 0% sag,
-      punta 26x26 mm sporgente a sinistra fino a X = -108 mm con scarico rivolto in basso -Z).
-    - Sede tramoggia dritta profonda 9 mm rivolta verso l'alto (+Z) a X = -30 mm per 03_hopper_funnel.stl.
+    - Canna coclea integrata con pareti 100% lisce e foro cilindrico liscio Ø16.9 mm (+ tetto a goccia 45°)
+      APERTO in punta a X = -108 mm: la coclea 01_auger_screw (Ø15.5 mm, lunga 106 mm) si infila
+      comodamente sia da sinistra sia da destra senza attriti né incastri!
+    - Sede tramoggia dritta verticale profonda 9 mm (20.6 x 20.2 mm) per 03_hopper_funnel.stl.
     """
-    x_grid = np.linspace(-108.0, 59.9, 169)
-    y_grid = np.linspace(-23.0, 23.0, 93)
-    z_grid = np.linspace(0.0, 62.0, 125)
+    # Pivot asse coclea sulla faccia flangia (X = +4.0, Y = 0.0, Z = 29.5), inclinato +4° verso sinistra (-X)
+    piv_x, piv_z = 4.0, 29.5
+    tilt_deg = 4.0  # rotazione attorno a +Y: X<0 sale verso +Z!
 
-    xs = unique_sorted(list(x_grid) + [-108.0, -105.5, -96.0, -59.9, -43.0, -40.3, -36.5, -23.5, -19.7, -17.0, -2.0, 1.5, 4.0, 48.0, 57.0, 59.9])
-    ys = unique_sorted(list(y_grid) + [-37.9, -24.5, -22.0, -21.4, -17.25, -15.5, -13.75, -13.0, -10.1, -6.5, 6.5, 10.1, 13.0, 13.75, 14.0, 15.5, 17.25, 21.4, 22.0, 24.5, 28.0, 37.9])
-    zs = unique_sorted(list(z_grid) + [0.0, 3.4])
+    def to_world(m):
+        return m.rotate([0.0, tilt_deg, 0.0]).translate([piv_x, 0.0, piv_z])
 
-    cx = 0.5 * (xs[:-1] + xs[1:])
-    cy = 0.5 * (ys[:-1] + ys[1:])
-    cz = 0.5 * (zs[:-1] + zs[1:])
-    X, Y, Z = np.meshgrid(cx, cy, cz, indexing="ij")
+    # 1. Piastra coperchio piana allargata +20 mm (139.8 x 75.8 x 3.4 mm -> X in [-69.9, +69.9])
+    lid = box_bounds(-69.9, 69.9, -37.9, 37.9, 0.0, 3.4)
 
-    # 1. Piastra coperchio piana (119.8 x 75.8 x 3.4 mm)
-    solid = (X >= -59.9) & (X <= 59.9) & (Z <= 3.4)
+    # 2. Blocco culla bassa NEMA 17 (in coordinate locali asse coclea: dx in [0, +44], dy in [-24.5, +24.5])
+    #    Sotto al motore pieno fino a Z=0, guide laterali basse (+12 mm)
+    nema_base = to_world(box_bounds(0.0, 44.0, -24.5, 24.5, -35.0, -21.4 + 12.0))
+    nema_cut = to_world(box_bounds(-0.5, 45.0, -21.4, 21.4, -21.4, 30.0))
+    nema_cradle = (nema_base - nema_cut) ^ box_bounds(3.0, 50.0, -26.0, 26.0, 0.0, 60.0)
 
-    # Asse coclea lungo -X (sale di +4° andando da destra verso sinistra)
-    z_axis = 28.0 + (26.0 - X) * 0.070
+    # 3. Flangia NEMA 17 (44x44 mm, spessa 6 mm: dx in [-6, 0]) + raccordo liscio conico alla canna (dx in [-14, -6])
+    flange = to_world(box_bounds(-6.0, 0.0, -22.0, 22.0, -22.0, 22.0))
+    flange_web = to_world(box_bounds(-6.0, 0.0, -22.0, 22.0, -40.0, -20.0)) ^ box_bounds(-10.0, 6.0, -23.0, 23.0, 0.0, 40.0)
+    # Raccordo liscio (hull tra faccia posteriore flangia e canna 26x26 mm)
+    flange_back = to_world(box_bounds(-6.0, -5.5, -22.0, 22.0, -22.0, 22.0))
+    barrel_join = to_world(box_bounds(-14.0, -13.5, -13.0, 13.0, -13.0, 13.0))
+    gusset = m3d.Manifold.batch_hull([flange_back, barrel_join])
 
-    # 2. Sede bassa pulita per NEMA 17 a destra (X in [+4, +48])
-    z_nema_floor = z_axis - 21.4
-    in_nema_x = (X >= 4.0) & (X <= 48.0)
-    solid |= in_nema_x & (np.abs(Y) <= 24.5) & (Z <= z_nema_floor + 12.0)
-    solid &= ~(in_nema_x & (np.abs(Y) <= 21.4) & (Z >= z_nema_floor))
+    # 4. Canna coclea liscia 26x26 mm (lunga 112 mm: dx in [-112, -5])
+    barrel = to_world(box_bounds(-112.0, -5.0, -13.0, 13.0, -13.0, 13.0))
+    # Supporto pieno sotto la canna fuso sul coperchio (solo sopra il coperchio: X in [-69.9, +4.0])
+    barrel_web = to_world(box_bounds(-78.0, 0.0, -13.0, 13.0, -45.0, 0.0)) ^ box_bounds(-69.9, 4.0, -13.0, 13.0, 0.0, 50.0)
 
-    # 3. Flangia NEMA 17 integrata (X in [-2, +4], 44x44 mm, fusa fino al coperchio Z=0)
-    in_flange_x = (X >= -2.0) & (X <= 4.0)
-    solid |= in_flange_x & (np.abs(Y) <= 22.0) & (Z <= z_axis + 22.0)
-    # Raccordo smussato dalla flangia alla canna (X in [-10, -2])
-    t_fl = np.clip((-2.0 - X) / 8.0, 0.0, 1.0)
-    w_fl = 22.0 - 9.0 * t_fl
-    solid |= (X >= -10.0) & (X <= -2.0) & (np.abs(Y) <= w_fl) & (Z <= z_axis + w_fl) & (Z >= np.where(X >= -59.9, 0.0, z_axis - w_fl))
+    # 5. Torretta sede tramoggia verticale liscia centrata a X = -30.0 (26x26 mm, Z = 28..58 mm)
+    hopper_tower = box_bounds(-43.0, -17.0, -13.0, 13.0, 28.0, 58.0)
 
-    # 4. Canna coclea integrata (X in [-108, -2], sezione 26x26 mm, fusa sul coperchio fino a X=-59.9)
-    in_bar_x = (X >= -108.0) & (X <= -2.0)
-    z_bar_bot = np.where(X >= -59.9, 0.0, z_axis - 13.0)
-    solid |= in_bar_x & (np.abs(Y) <= 13.0) & (Z >= z_bar_bot) & (Z <= z_axis + 13.0)
+    # Unione solido principale
+    part = lid + nema_cradle + flange + flange_web + gusset + barrel + barrel_web + hopper_tower
+    # Taglia qualsiasi residuo sotto Z=0 così la base e' perfettamente piana sul piatto!
+    part = part ^ box_bounds(-120.0, 75.0, -40.0, 40.0, 0.0, 70.0)
 
-    # 5. Torretta sede tramoggia rivolta verso l'alto (+Z) centrata a X = -30 mm
-    solid |= (X >= -43.0) & (X <= -17.0) & (np.abs(Y) <= 13.0) & (Z >= z_axis) & (Z <= z_axis + 26.0)
-
-    # 6. Scavo foro coclea (Ø16.7 mm con tetto a goccia 45° per stampa pulita) da X=+4 a X=-108
-    R_bore = 8.35
-    dZ = Z - z_axis
-    in_circle = np.hypot(Y, dZ) <= R_bore
-    in_teardrop = (dZ >= 0.0) & ((np.abs(Y) + dZ) <= R_bore * 1.414)
-    bore = (X >= -108.0) & (X <= 4.0) & (in_circle | in_teardrop)
-    solid &= ~bore
-
-    # Tappo di chiusura in punta (X in [-108, -105.5]) tranne bocca di scarico verso il basso (-Z)
-    solid |= (X >= -108.0) & (X <= -105.5) & (np.abs(Y) <= 13.0) & (Z >= z_axis - 6.7) & (Z <= z_axis + 13.0)
-    # Finestra di scarico inferiore verso il basso (-Z) nella punta (X in [-108, -96])
-    solid &= ~((X >= -108.0) & (X <= -96.0) & (np.abs(Y) <= 7.0) & (Z <= z_axis - 4.0) & (Z >= z_axis - 13.0))
+    # 6. Scavo foro coclea LISCIO passante (Ø16.9 mm, R=8.45 mm -> 0.7 mm di gioco/lato su coclea Ø15.5 mm!)
+    #    Aperto in punta a dx=-112 così la coclea entra comodamente senza ostacoli!
+    R_bore = 8.45
+    bore_cyl = m3d.Manifold.cylinder(116.0, R_bore, R_bore, quality=64).rotate([0.0, -90.0, 0.0]).translate([2.0, 0.0, 0.0])
+    # Tetto a goccia liscio 45° nella parte alta del foro (zero cedimento in stampa orizzontale)
+    tear_r = R_bore * np.sqrt(2.0)
+    tear_prism = (
+        m3d.Manifold.cylinder(116.0, tear_r, tear_r, quality=4)
+        .rotate([0.0, 0.0, 45.0])
+        .rotate([0.0, -90.0, 0.0])
+        .translate([2.0, 0.0, 0.0])
+    )
+    tear_top = tear_prism ^ box_bounds(-114.0, 2.0, -R_bore, R_bore, 0.0, tear_r + 1.0)
+    bore = to_world(bore_cyl + tear_top)
+    part -= bore
 
     # 7. Sede centraggio NEMA 17 (Ø22.6 mm, profonda 2.5 mm sul lato +X della flangia)
-    solid &= ~((X >= 1.5) & (X <= 4.0) & (np.hypot(Y, dZ) <= 11.3))
+    pilot = m3d.Manifold.cylinder(4.0, 11.3, 11.3, quality=64).rotate([0.0, -90.0, 0.0]).translate([1.5, 0.0, 0.0])
+    part -= to_world(pilot)
 
-    # 8. 4 fori M3 passanti sulla flangia (X in [-3, +4])
+    # 8. 4 fori M3 passanti sulla flangia (Ø3.5 mm)
     for my in (-15.5, 15.5):
         for mz in (-15.5, 15.5):
-            solid &= ~((X >= -3.0) & (X <= 4.0) & (np.hypot(Y - my, dZ - mz) <= 1.75))
+            h = m3d.Manifold.cylinder(16.0, 1.75, 1.75, quality=32).rotate([0.0, -90.0, 0.0]).translate([2.0, my, mz])
+            part -= to_world(h)
 
-    # 9. Gola tramoggia + sede dritta profonda 9 mm per 03_hopper_funnel.stl (collo 20.0 x 19.6 mm)
-    solid &= ~((X >= -36.5) & (X <= -23.5) & (np.abs(Y) <= 6.5) & (Z >= z_axis + 4.0) & (Z <= z_axis + 17.5))
-    solid &= ~((X >= -40.3) & (X <= -19.7) & (np.abs(Y) <= 10.1) & (Z >= z_axis + 17.0) & (Z <= z_axis + 26.5))
+    # 9. Gola tramoggia (13x13 mm) + sede dritta verticale profonda 9 mm (20.6 x 20.2 mm, Z=49..58)
+    part -= box_bounds(-36.5, -23.5, -6.5, 6.5, 31.0, 50.0)
+    part -= box_bounds(-40.3, -19.7, -10.1, 10.1, 49.0, 60.0)
 
-    # 10. Foro passacavo NEMA 17 nel coperchio dietro il motore (X in [+48, +57], Y in [+14, +28])
-    solid &= ~((X >= 48.0) & (X <= 57.0) & (Y >= 14.0) & (Y <= 28.0))
+    # 10. Foro passacavo NEMA 17 nel coperchio dietro il motore (X in [+52, +65], Y in [+14, +28])
+    part -= box_bounds(52.0, 65.0, 14.0, 28.0, -1.0, 6.0)
 
-    tris = grid_to_triangles(xs, ys, zs, solid)
-    verify_and_write_stl(out_path, tris)
+    verify_and_write_stl(out_path, manifold_to_tris(part))
 
 
 def build_drop_spout_nozzle(out_path):
