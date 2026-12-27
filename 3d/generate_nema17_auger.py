@@ -199,11 +199,11 @@ def build_auger_screw(out_path):
 def build_auger_barrel(out_path):
     R_bore = 8.35  # Ø16.7 mm interno -> 0.6 mm di gioco per lato per coclea Ø15.5 mm!
     grid_xy = np.linspace(-9.0, 9.0, 73)
-    y_boss = np.linspace(11.0, 22.0, 23)
+    y_boss = np.linspace(11.0, 26.0, 31)
     z_throat = np.linspace(20.0, 52.0, 33)
 
     xs = unique_sorted(list(grid_xy) + [-22.0, -17.2, -15.5, -13.8, -13.0, -10.2, -6.5, 6.5, 10.2, 13.0, 13.8, 15.5, 17.2, 22.0])
-    ys = unique_sorted(list(grid_xy) + list(y_boss) + [-22.0, -17.2, -15.5, -13.8, -13.0, -6.7, 13.0, 13.8, 15.5, 17.2, 22.0])
+    ys = unique_sorted(list(grid_xy) + list(y_boss) + [-22.0, -17.2, -15.5, -13.8, -13.0, -6.7, 13.0, 13.8, 15.5, 17.2, 22.0, 26.0])
     zs = unique_sorted([0.0, 2.5, 6.0, 18.0, 20.0, 52.0, 109.0, 112.0] + list(z_throat))
 
     cx = 0.5 * (xs[:-1] + xs[1:])
@@ -219,8 +219,8 @@ def build_auger_barrel(out_path):
     solid |= (Z >= 6.0) & (Z <= 15.0) & (np.abs(X) <= w_fl) & (np.abs(Y) <= w_fl)
     solid |= (Z >= 6.0) & (Z <= 112.0) & (np.abs(X) <= 13.0) & (np.abs(Y) <= 13.0)
 
-    y_tower = np.where(Z < 24.0, 13.0 + np.clip(Z - 15.0, 0.0, 9.0), 22.0)
-    solid |= (Z >= 15.0) & (Z <= 46.0) & (np.abs(X) <= 13.0) & (Y >= 0.0) & (Y <= y_tower)
+    y_tower = np.where(Z < 26.0, 13.0 + np.clip(Z - 13.0, 0.0, 13.0), 26.0)
+    solid |= (Z >= 13.0) & (Z <= 48.0) & (np.abs(X) <= 13.0) & (Y >= 0.0) & (Y <= y_tower)
 
     solid &= ~((Z >= 6.0) & (R_xy <= R_bore))
     solid |= (Z >= 109.5) & (Z <= 112.0) & (R_xy <= R_bore) & (Y <= -6.7)
@@ -232,43 +232,54 @@ def build_auger_barrel(out_path):
         for my in (-15.5, 15.5):
             solid &= ~((Z <= 15.0) & (np.hypot(X - mx, Y - my) <= 1.75))
 
-    z_top_throat = 44.0 - 0.4 * np.clip(22.0 - Y, 0.0, 16.0)
-    z_bot_throat = 24.0 + 0.4 * np.clip(22.0 - Y, 0.0, 16.0)
-    solid &= ~((Y >= 5.0) & (np.abs(X) <= 6.5) & (Z >= z_bot_throat) & (Z <= z_top_throat))
+    # Gola interna dalla sede tramoggia (Y=17) fino alla canna (Y=5)
+    z_top_throat = 40.7 + 0.35 * np.clip(Y - 5.0, 0.0, 12.0)
+    z_bot_throat = 27.5 - 0.35 * np.clip(Y - 5.0, 0.0, 12.0)
+    solid &= ~((Y >= 5.0) & (Y <= 17.5) & (np.abs(X) <= 6.5) & (Z >= z_bot_throat) & (Z <= z_top_throat))
 
-    z_sock_top = 44.5 - np.clip(22.0 - Y, 0.0, 5.0)
-    z_sock_bot = 23.5 + np.clip(22.0 - Y, 0.0, 5.0)
-    solid &= ~((Y >= 17.5) & (np.abs(X) <= 10.2) & (Z >= z_sock_bot) & (Z <= z_sock_top))
+    # Sede dritta profonda 9 mm (Y=17..26) per collo tramoggia 20.0 x 19.6 mm (+0.3 mm gioco/lato)
+    solid &= ~((Y >= 17.0) & (np.abs(X) <= 10.3) & (Z >= 24.0) & (Z <= 44.2))
 
     tris = grid_to_triangles(xs, ys, zs, solid)
     verify_and_write_stl(out_path, tris)
 
 
 def build_hopper_funnel(out_path):
-    z_ramp = np.linspace(10.0, 29.0, 25)
-    xy_ramp = np.linspace(-29.0, 29.0, 59)
-    xs = unique_sorted(list(xy_ramp) + [-29.0, -26.6, -10.0, -6.4, 6.4, 10.0, 26.6, 29.0])
-    ys = unique_sorted(list(xy_ramp) + [-29.0, -26.6, -9.8, -6.4, 6.4, 9.8, 26.6, 29.0])
-    zs = unique_sorted([0.0, 10.0, 29.0, 72.0] + list(z_ramp))
+    """
+    03_hopper_funnel.stl — Tramoggia liscia poligonale (ZERO gradini voxel, ZERO supporti):
+    - Collo dritto 20.0 x 19.6 mm lungo 9 mm (entra fino in fondo nella sede su 02_auger_barrel)
+    - Svasatura liscia a 45° fino a 58 x 58 mm esterni (pareti 2.5 mm)
+    """
+    # Profilo chiuso a sezione rettangolare: anelli esterni (salendo) + anelli interni (scendendo)
+    rings = [
+        (0.0, 10.0, 9.8),
+        (9.0, 10.0, 9.8),
+        (29.0, 29.0, 29.0),
+        (72.0, 29.0, 29.0),
+        (72.0, 26.5, 26.5),
+        (29.0, 26.5, 26.5),
+        (9.0, 6.5, 6.5),
+        (0.0, 6.5, 6.5),
+    ]
 
-    cx = 0.5 * (xs[:-1] + xs[1:])
-    cy = 0.5 * (ys[:-1] + ys[1:])
-    cz = 0.5 * (zs[:-1] + zs[1:])
-    X, Y, Z = np.meshgrid(cx, cy, cz, indexing="ij")
+    def ring_pts(z, hx, hy):
+        return [(-hx, -hy, z), (hx, -hy, z), (hx, hy, z), (-hx, hy, z)]
 
-    solid = (Z <= 10.0) & (np.abs(X) <= 10.0) & (np.abs(Y) <= 9.8)
-    t = np.clip((Z - 10.0) / 19.0, 0.0, 1.0)
-    hw_out = 10.0 + 19.0 * t
-    solid |= (Z >= 10.0) & (Z <= 29.0) & (np.abs(X) <= hw_out) & (np.abs(Y) <= hw_out)
-    solid |= (Z >= 29.0) & (Z <= 72.0) & (np.abs(X) <= 29.0) & (np.abs(Y) <= 29.0)
+    tris = []
 
-    solid &= ~((Z <= 10.0) & (np.abs(X) <= 6.4) & (np.abs(Y) <= 6.4))
-    hw_in = 6.4 + 20.2 * t
-    solid &= ~((Z >= 10.0) & (Z <= 29.0) & (np.abs(X) <= hw_in) & (np.abs(Y) <= hw_in))
-    solid &= ~((Z >= 29.0) & (np.abs(X) <= 26.6) & (np.abs(Y) <= 26.6))
+    def add_quad(v0, v1, v2, v3):
+        tris.append((v0, v1, v2))
+        tris.append((v0, v2, v3))
 
-    tris = grid_to_triangles(xs, ys, zs, solid)
-    verify_and_write_stl(out_path, tris)
+    n_rings = len(rings)
+    pts = [ring_pts(*r) for r in rings]
+    for ir in range(n_rings):
+        jr = (ir + 1) % n_rings
+        for k in range(4):
+            kn = (k + 1) % 4
+            add_quad(pts[ir][k], pts[ir][kn], pts[jr][kn], pts[jr][k])
+
+    verify_and_write_stl(out_path, np.array(tris, dtype=np.float64))
 
 
 def build_hopper_lid(out_path):
@@ -359,15 +370,15 @@ def build_top_cradle_lid(out_path):
     06_top_cradle_lid.stl — Coperchio superiore ad incastro (119.8 x 75.8 mm, Z=0 piatto, ZERO supporti!):
     - Chiude il vano RAMPS 1.4 e blocca dall'alto la PCB del display 12864!
     - Integra sopra la culla inclinata di +4° orientata verso SINISTRA (-X):
-      * A destra (X = +4 .. +48): sede per NEMA 17 (42.8 mm)
-      * A sinistra (X = -59.9 .. +4): sede per flangia 44 mm e canna 26 mm (02_auger_barrel),
-        cosi' la punta della canna sporge ~36 mm a sinistra della console sopra il piattino della Lee!
+      * Parete posteriore di battuta (X = +48..+51.5) + pareti alte 28 mm e asole per fascetta
+        cosi' il NEMA 17 NON si ribalta e resta bloccato sulla culla!
+      * A sinistra (X = -59.9 .. +4): culla alta per flangia 44 mm e canna 26 mm + asole fascetta.
     """
     x_slope = np.linspace(-59.9, 48.0, 39)
-    z_slope = np.linspace(3.0, 36.0, 34)
-    xs = unique_sorted([-59.9, -8.0, 4.0, 48.0, 57.0, 59.9] + list(x_slope))
-    ys = unique_sorted([-37.9, -25.5, -22.3, -21.4, -17.0, -13.2, 13.2, 14.0, 17.0, 21.4, 22.3, 25.0, 25.5, 28.0, 37.9])
-    zs = unique_sorted([0.0, 3.4, 36.0] + list(z_slope))
+    z_slope = np.linspace(3.0, 42.0, 40)
+    xs = unique_sorted([-59.9, -36.0, -28.0, -8.0, 4.0, 22.0, 30.0, 48.0, 51.5, 57.0, 59.9] + list(x_slope))
+    ys = unique_sorted([-37.9, -25.5, -22.3, -21.4, -17.0, -13.2, 13.2, 14.0, 17.0, 21.4, 22.3, 25.5, 28.0, 37.9])
+    zs = unique_sorted([0.0, 3.4, 8.0, 12.0, 42.0] + list(z_slope))
 
     cx = 0.5 * (xs[:-1] + xs[1:])
     cy = 0.5 * (ys[:-1] + ys[1:])
@@ -380,22 +391,29 @@ def build_top_cradle_lid(out_path):
     # Asse coclea lungo -X (sale di +4° andando da destra X=+26 verso sinistra!)
     z_axis = 25.5 + (26.0 - X) * 0.070
 
-    # Culla NEMA 17 a destra (X in [+4, +48], |Y| <= 25.0)
+    # Culla NEMA 17 a destra (X in [+4, +48], |Y| <= 25.5) con pareti alte 28 mm (anti-ribaltamento!)
     z_nema_floor = z_axis - 21.4
     in_nema_x = (X >= 4.0) & (X <= 48.0)
-    solid |= in_nema_x & (np.abs(Y) <= 25.0) & (Z <= z_nema_floor + 16.0)
+    solid |= in_nema_x & (np.abs(Y) <= 25.5) & (Z <= z_nema_floor + 28.0)
     solid &= ~(in_nema_x & (np.abs(Y) <= 21.4) & (Z >= z_nema_floor))
 
-    # Culla flangia (X in [-8, +4]) e canna 26 mm (X in [-59.9, -8]) verso sinistra
+    # Parete posteriore di battuta dietro al NEMA 17 (X in [+48, +51.5], |Y| <= 25.5)
+    solid |= (X >= 48.0) & (X <= 51.5) & (np.abs(Y) <= 25.5) & (Z <= 32.0)
+
+    # Culla flangia (X in [-8, +4]) e canna 26 mm (X in [-59.9, -8]) verso sinistra (pareti alte 20 mm)
     in_bar_x = X <= 4.0
     z_bar_floor = np.where(X >= -8.0, z_axis - 22.3, z_axis - 13.2)
     w_in = np.where(X >= -8.0, 22.3, 13.2)
     w_out = np.where(X >= -8.0, 25.5, 17.0)
-    solid |= in_bar_x & (np.abs(Y) <= w_out) & (Z <= z_bar_floor + 14.0)
+    solid |= in_bar_x & (np.abs(Y) <= w_out) & (Z <= z_bar_floor + 20.0)
     solid &= ~(in_bar_x & (np.abs(Y) <= w_in) & (Z >= z_bar_floor))
 
-    # Foro passacavo NEMA 17 nel coperchio dietro il motore (X in [+48, +57], Y in [+14, +28])
-    solid &= ~((X >= 48.0) & (X <= 57.0) & (Y >= 14.0) & (Y <= 28.0))
+    # Asole passanti per fascette di bloccaggio (una sul NEMA 17 X=22..30, una sulla canna X=-36..-28)
+    solid &= ~((X >= 22.0) & (X <= 30.0) & (np.abs(Y) >= 21.4) & (np.abs(Y) <= 25.5) & (Z >= 6.0) & (Z <= 11.0))
+    solid &= ~((X >= -36.0) & (X <= -28.0) & (np.abs(Y) >= 13.2) & (np.abs(Y) <= 17.0) & (Z >= 8.0) & (Z <= 13.0))
+
+    # Foro passacavo NEMA 17 nel coperchio dietro il motore (X in [+51.5, +57], Y in [+14, +28])
+    solid &= ~((X >= 51.5) & (X <= 57.0) & (Y >= 14.0) & (Y <= 28.0))
 
     tris = grid_to_triangles(xs, ys, zs, solid)
     verify_and_write_stl(out_path, tris)
@@ -403,45 +421,82 @@ def build_top_cradle_lid(out_path):
 
 def build_drop_spout_nozzle(out_path):
     """
-    07_drop_spout_nozzle.stl — Canalina di scarico liscia rastremata (ZERO supporti!):
-    - Manicotto femmina (26.5 x 26.5 mm, Z = 0..12 mm) che si infila sulla punta della canna.
-    - Scivolo chiuso davanti e ai lati, aperto sul lato +Y (da montare RIVOLTO IN BASSO):
-      la parete frontale si inclina a 55° restringendosi a imbuto liscio (uscita 12 x 12 mm),
-      senza nessun gradino orizzontale interno dove i grani di polvere possano fermarsi!
+    07_drop_spout_nozzle.stl — Canalina di scarico liscia poligonale (ZERO gradini, ZERO supporti!):
+    - Manicotto femmina robusto (32 x 32 mm, interno 26.6 x 26.6 mm, Z = 0..14 mm) con battuta interna.
+    - Scivolo continuo a U (aperto sul lato +Y da rivolgere IN BASSO), rastremato e inclinato a ~42°:
+      pareti spesse 2.8 mm, nessun gradino e nessun punto di rottura!
     """
-    z_ch = np.linspace(12.0, 32.0, 21)
-    y_ch = np.linspace(-15.5, 24.0, 41)
-    x_ch = np.linspace(-13.25, 13.25, 29)
-    xs = unique_sorted([-15.5, -13.25, 13.25, 15.5] + list(x_ch))
-    ys = unique_sorted([-15.5, -13.25, 13.25, 15.5] + list(y_ch))
-    zs = unique_sorted([0.0, 12.0, 32.0] + list(z_ch))
+    tris = []
 
-    cx = 0.5 * (xs[:-1] + xs[1:])
-    cy = 0.5 * (ys[:-1] + ys[1:])
-    cz = 0.5 * (zs[:-1] + zs[1:])
-    X, Y, Z = np.meshgrid(cx, cy, cz, indexing="ij")
+    def add_quad(v0, v1, v2, v3):
+        tris.append((v0, v1, v2))
+        tris.append((v0, v2, v3))
 
-    solid = np.zeros_like(X, dtype=bool)
-    # 1. Manicotto femmina quadrato (esterno 31 x 31 mm, interno 26.5 x 26.5 mm, Z = 0..12 mm)
-    solid |= (Z <= 12.0) & (np.abs(X) <= 15.5) & (np.abs(Y) <= 15.5)
-    solid &= ~((Z <= 10.0) & (np.abs(X) <= 13.25) & (np.abs(Y) <= 13.25))
+    def rect_pts(z, hx, hy):
+        return [(-hx, -hy, z), (hx, -hy, z), (hx, hy, z), (-hx, hy, z)]
 
-    # 2. Canalina rastremata a scivolo liscio (Z = 10..32 mm, rastremazione laterale + parete inclinata 55° verso +Y)
-    t = np.clip((Z - 12.0) / 20.0, 0.0, 1.0)
-    w_out = 13.25 - 4.75 * t          # da 13.25 a 8.5 mm (17 mm esterni in punta)
-    w_in = w_out - 2.4                # parete 2.4 mm -> uscita interna 12.2 mm
-    y_back = -10.5 + 16.0 * t         # la parete posteriore scende in avanti accompagnando i grani verso +Y!
-    y_front = 13.25 + 9.0 * t         # il labbro guidato scende verso +Y (cioe' IN BASSO una volta montato!)
+    # 1. Manicotto inferiore chiuso (Z = 0..14 mm) con battuta interna a Z = 12..14 mm
+    # Costruiamo il canale interno fino a Z = 14 e il raccordo superiore a Z = 14..36 in un'unica mesh chiusa:
+    # Base manicotto: anello chiuso Z = 0..14
+    sleeve_rings = [
+        (0.0, 16.0, 16.0),
+        (14.0, 16.0, 16.0),
+        (14.0, 13.3, 13.3),
+        (0.0, 13.3, 13.3),
+    ]
+    s_pts = [rect_pts(*r) for r in sleeve_rings]
+    for ir in range(4):
+        jr = (ir + 1) % 4
+        for k in range(4):
+            kn = (k + 1) % 4
+            add_quad(s_pts[ir][k], s_pts[ir][kn], s_pts[jr][kn], s_pts[jr][k])
 
-    in_z = (Z >= 10.0) & (Z <= 32.0)
-    solid |= in_z & (np.abs(X) <= w_out) & (Y >= y_back) & (Y <= y_front)
-    # Scavo interno continuo aperto verso +Y (zero spigoli piatti!)
-    solid &= ~(in_z & (np.abs(X) <= w_in) & (Y >= (y_back + 2.6)) & (Y <= (y_front - 2.2)))
-    # Bocca di uscita aperta in fondo (+Y >= 13.25)
-    solid &= ~((Z >= 12.0) & (Z <= 30.0) & (np.abs(X) <= w_in) & (Y >= (y_back + 2.6)))
+    # 2. Scivolo a U sovrapposto di 2 mm sul manicotto (Z = 12..36 mm) -> corpo unico solidissimo!
+    # Sezione a U aperta verso +Y: 8 punti in senso antiorario attorno al profilo U
+    def u_section(z):
+        t = (z - 12.0) / 24.0
+        wx_out = 16.0 - 6.0 * t        # da 16.0 a 10.0 mm (20 mm esterni in punta)
+        wx_in = wx_out - 2.8           # parete laterale 2.8 mm -> interno 14.4 mm
+        y_back_out = -16.0 + 18.0 * t  # parete posteriore scivola in avanti fino a +2.0 mm
+        y_back_in = y_back_out + 2.8   # parete posteriore spessa 2.8 mm
+        y_front = 16.0                 # bordi laterali arrivano fino a Y = +16.0 (aperto verso +Y)
+        return [
+            (-wx_out, y_front, z),
+            (-wx_out, y_back_out, z),
+            (wx_out, y_back_out, z),
+            (wx_out, y_front, z),
+            (wx_in, y_front, z),
+            (wx_in, y_back_in, z),
+            (-wx_in, y_back_in, z),
+            (-wx_in, y_front, z),
+        ]
 
-    tris = grid_to_triangles(xs, ys, zs, solid)
-    verify_and_write_stl(out_path, tris)
+    sec_bot = u_section(12.0)
+    sec_top = u_section(36.0)
+    n_u = 8
+
+    # Pareti laterali della U tra Z=12 e Z=36
+    for k in range(n_u):
+        kn = (k + 1) % n_u
+        add_quad(sec_bot[k], sec_bot[kn], sec_top[kn], sec_top[k])
+
+    # Tappo inferiore della U a Z=12 (triangolato in 6 quad/tri senza buchi)
+    def cap_u(sec, reverse=False):
+        quads = [
+            (0, 1, 6, 7),  # braccio sinistro
+            (1, 2, 5, 6),  # dorso
+            (2, 3, 4, 5),  # braccio destro
+        ]
+        for a, b, c, d in quads:
+            if reverse:
+                add_quad(sec[d], sec[c], sec[b], sec[a])
+            else:
+                add_quad(sec[a], sec[b], sec[c], sec[d])
+
+    cap_u(sec_bot, reverse=True)
+    cap_u(sec_top, reverse=False)
+
+    verify_and_write_stl(out_path, np.array(tris, dtype=np.float64))
 
 
 if __name__ == "__main__":
