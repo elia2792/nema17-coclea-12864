@@ -367,53 +367,81 @@ def build_console_box_12864(out_path):
 
 def build_top_cradle_lid(out_path):
     """
-    06_top_cradle_lid.stl — Coperchio superiore ad incastro (119.8 x 75.8 mm, Z=0 piatto, ZERO supporti!):
-    - Chiude il vano RAMPS 1.4 e blocca dall'alto la PCB del display 12864!
-    - Integra sopra la culla inclinata di +4° orientata verso SINISTRA (-X):
-      * Parete posteriore di battuta (X = +48..+51.5) + pareti alte 28 mm e asole per fascetta
-        cosi' il NEMA 17 NON si ribalta e resta bloccato sulla culla!
-      * A sinistra (X = -59.9 .. +4): culla alta per flangia 44 mm e canna 26 mm + asole fascetta.
+    06_top_cradle_lid.stl — PEZZO UNICO (02 + 06 fusi insieme: Coperchio + Flangia NEMA 17 + Canna Coclea):
+    - Piastra coperchio piana (119.8 x 75.8 x 3.4 mm) che chiude il vano RAMPS 1.4 e blocca il display 12864.
+    - Sede bassa pulita per NEMA 17 a destra (X = +4 .. +48), imbullonato con 4 viti M3 alla flangia integrata.
+    - Canna coclea integrata e fusa sul coperchio (asse inclinato +4° verso -X, foro a goccia 0% sag,
+      punta 26x26 mm sporgente a sinistra fino a X = -108 mm con scarico rivolto in basso -Z).
+    - Sede tramoggia dritta profonda 9 mm rivolta verso l'alto (+Z) a X = -30 mm per 03_hopper_funnel.stl.
     """
-    x_slope = np.linspace(-59.9, 48.0, 39)
-    z_slope = np.linspace(3.0, 42.0, 40)
-    xs = unique_sorted([-59.9, -36.0, -28.0, -8.0, 4.0, 22.0, 30.0, 48.0, 51.5, 57.0, 59.9] + list(x_slope))
-    ys = unique_sorted([-37.9, -25.5, -22.3, -21.4, -17.0, -13.2, 13.2, 14.0, 17.0, 21.4, 22.3, 25.5, 28.0, 37.9])
-    zs = unique_sorted([0.0, 3.4, 8.0, 12.0, 42.0] + list(z_slope))
+    x_grid = np.linspace(-108.0, 59.9, 169)
+    y_grid = np.linspace(-23.0, 23.0, 93)
+    z_grid = np.linspace(0.0, 62.0, 125)
+
+    xs = unique_sorted(list(x_grid) + [-108.0, -105.5, -96.0, -59.9, -43.0, -40.3, -36.5, -23.5, -19.7, -17.0, -2.0, 1.5, 4.0, 48.0, 57.0, 59.9])
+    ys = unique_sorted(list(y_grid) + [-37.9, -24.5, -22.0, -21.4, -17.25, -15.5, -13.75, -13.0, -10.1, -6.5, 6.5, 10.1, 13.0, 13.75, 14.0, 15.5, 17.25, 21.4, 22.0, 24.5, 28.0, 37.9])
+    zs = unique_sorted(list(z_grid) + [0.0, 3.4])
 
     cx = 0.5 * (xs[:-1] + xs[1:])
     cy = 0.5 * (ys[:-1] + ys[1:])
     cz = 0.5 * (zs[:-1] + zs[1:])
     X, Y, Z = np.meshgrid(cx, cy, cz, indexing="ij")
 
-    # Piastra coperchio piana (119.8 x 75.8 x 3.4 mm)
-    solid = Z <= 3.4
+    # 1. Piastra coperchio piana (119.8 x 75.8 x 3.4 mm)
+    solid = (X >= -59.9) & (X <= 59.9) & (Z <= 3.4)
 
-    # Asse coclea lungo -X (sale di +4° andando da destra X=+26 verso sinistra!)
-    z_axis = 25.5 + (26.0 - X) * 0.070
+    # Asse coclea lungo -X (sale di +4° andando da destra verso sinistra)
+    z_axis = 28.0 + (26.0 - X) * 0.070
 
-    # Culla NEMA 17 a destra (X in [+4, +48], |Y| <= 25.5) con pareti alte 28 mm (anti-ribaltamento!)
+    # 2. Sede bassa pulita per NEMA 17 a destra (X in [+4, +48])
     z_nema_floor = z_axis - 21.4
     in_nema_x = (X >= 4.0) & (X <= 48.0)
-    solid |= in_nema_x & (np.abs(Y) <= 25.5) & (Z <= z_nema_floor + 28.0)
+    solid |= in_nema_x & (np.abs(Y) <= 24.5) & (Z <= z_nema_floor + 12.0)
     solid &= ~(in_nema_x & (np.abs(Y) <= 21.4) & (Z >= z_nema_floor))
 
-    # Parete posteriore di battuta dietro al NEMA 17 (X in [+48, +51.5], |Y| <= 25.5)
-    solid |= (X >= 48.0) & (X <= 51.5) & (np.abs(Y) <= 25.5) & (Z <= 32.0)
+    # 3. Flangia NEMA 17 integrata (X in [-2, +4], 44x44 mm, fusa fino al coperchio Z=0)
+    in_flange_x = (X >= -2.0) & (X <= 4.0)
+    solid |= in_flange_x & (np.abs(Y) <= 22.0) & (Z <= z_axis + 22.0)
+    # Raccordo smussato dalla flangia alla canna (X in [-10, -2])
+    t_fl = np.clip((-2.0 - X) / 8.0, 0.0, 1.0)
+    w_fl = 22.0 - 9.0 * t_fl
+    solid |= (X >= -10.0) & (X <= -2.0) & (np.abs(Y) <= w_fl) & (Z <= z_axis + w_fl) & (Z >= np.where(X >= -59.9, 0.0, z_axis - w_fl))
 
-    # Culla flangia (X in [-8, +4]) e canna 26 mm (X in [-59.9, -8]) verso sinistra (pareti alte 20 mm)
-    in_bar_x = X <= 4.0
-    z_bar_floor = np.where(X >= -8.0, z_axis - 22.3, z_axis - 13.2)
-    w_in = np.where(X >= -8.0, 22.3, 13.2)
-    w_out = np.where(X >= -8.0, 25.5, 17.0)
-    solid |= in_bar_x & (np.abs(Y) <= w_out) & (Z <= z_bar_floor + 20.0)
-    solid &= ~(in_bar_x & (np.abs(Y) <= w_in) & (Z >= z_bar_floor))
+    # 4. Canna coclea integrata (X in [-108, -2], sezione 26x26 mm, fusa sul coperchio fino a X=-59.9)
+    in_bar_x = (X >= -108.0) & (X <= -2.0)
+    z_bar_bot = np.where(X >= -59.9, 0.0, z_axis - 13.0)
+    solid |= in_bar_x & (np.abs(Y) <= 13.0) & (Z >= z_bar_bot) & (Z <= z_axis + 13.0)
 
-    # Asole passanti per fascette di bloccaggio (una sul NEMA 17 X=22..30, una sulla canna X=-36..-28)
-    solid &= ~((X >= 22.0) & (X <= 30.0) & (np.abs(Y) >= 21.4) & (np.abs(Y) <= 25.5) & (Z >= 6.0) & (Z <= 11.0))
-    solid &= ~((X >= -36.0) & (X <= -28.0) & (np.abs(Y) >= 13.2) & (np.abs(Y) <= 17.0) & (Z >= 8.0) & (Z <= 13.0))
+    # 5. Torretta sede tramoggia rivolta verso l'alto (+Z) centrata a X = -30 mm
+    solid |= (X >= -43.0) & (X <= -17.0) & (np.abs(Y) <= 13.0) & (Z >= z_axis) & (Z <= z_axis + 26.0)
 
-    # Foro passacavo NEMA 17 nel coperchio dietro il motore (X in [+51.5, +57], Y in [+14, +28])
-    solid &= ~((X >= 51.5) & (X <= 57.0) & (Y >= 14.0) & (Y <= 28.0))
+    # 6. Scavo foro coclea (Ø16.7 mm con tetto a goccia 45° per stampa pulita) da X=+4 a X=-108
+    R_bore = 8.35
+    dZ = Z - z_axis
+    in_circle = np.hypot(Y, dZ) <= R_bore
+    in_teardrop = (dZ >= 0.0) & ((np.abs(Y) + dZ) <= R_bore * 1.414)
+    bore = (X >= -108.0) & (X <= 4.0) & (in_circle | in_teardrop)
+    solid &= ~bore
+
+    # Tappo di chiusura in punta (X in [-108, -105.5]) tranne bocca di scarico verso il basso (-Z)
+    solid |= (X >= -108.0) & (X <= -105.5) & (np.abs(Y) <= 13.0) & (Z >= z_axis - 6.7) & (Z <= z_axis + 13.0)
+    # Finestra di scarico inferiore verso il basso (-Z) nella punta (X in [-108, -96])
+    solid &= ~((X >= -108.0) & (X <= -96.0) & (np.abs(Y) <= 7.0) & (Z <= z_axis - 4.0) & (Z >= z_axis - 13.0))
+
+    # 7. Sede centraggio NEMA 17 (Ø22.6 mm, profonda 2.5 mm sul lato +X della flangia)
+    solid &= ~((X >= 1.5) & (X <= 4.0) & (np.hypot(Y, dZ) <= 11.3))
+
+    # 8. 4 fori M3 passanti sulla flangia (X in [-3, +4])
+    for my in (-15.5, 15.5):
+        for mz in (-15.5, 15.5):
+            solid &= ~((X >= -3.0) & (X <= 4.0) & (np.hypot(Y - my, dZ - mz) <= 1.75))
+
+    # 9. Gola tramoggia + sede dritta profonda 9 mm per 03_hopper_funnel.stl (collo 20.0 x 19.6 mm)
+    solid &= ~((X >= -36.5) & (X <= -23.5) & (np.abs(Y) <= 6.5) & (Z >= z_axis + 4.0) & (Z <= z_axis + 17.5))
+    solid &= ~((X >= -40.3) & (X <= -19.7) & (np.abs(Y) <= 10.1) & (Z >= z_axis + 17.0) & (Z <= z_axis + 26.5))
+
+    # 10. Foro passacavo NEMA 17 nel coperchio dietro il motore (X in [+48, +57], Y in [+14, +28])
+    solid &= ~((X >= 48.0) & (X <= 57.0) & (Y >= 14.0) & (Y <= 28.0))
 
     tris = grid_to_triangles(xs, ys, zs, solid)
     verify_and_write_stl(out_path, tris)
